@@ -1,0 +1,341 @@
+-------------------------
+--@WeaponsSystem (server)
+-------------------------
+
+
+
+--@getservice
+local ServerScriptService = game:GetService("ServerScriptService")
+local Players = game:GetService("Players")
+
+--@require
+local ClientWeaponsSystemHandler = require(ServerScriptService.Server.Services.WeaponsSystem.ClientWeaponsSystemHandler)
+
+--@index for the functions and variables
+local self = {}
+self.__index = self
+
+--@second connection (from onchildadded)
+--@OnCharacterAdded Section
+do
+	function self.onweaponremoved(character, weapon)
+		ClientWeaponsSystemHandler.weaponRemovedChecks(character, weapon)
+	end
+
+	function self.onweaponadded(character, child)
+		local weapon = child:IsA("Tool") and child :: Tool
+		if not weapon then return end
+		local weaponAncestryChanged; weaponAncestryChanged = weapon.AncestryChanged:Connect(function(child, parent)
+			if parent == character then
+				return
+			end
+			weaponAncestryChanged:Disconnect()
+			weaponAncestryChanged = nil
+			self.onweaponremoved(character, weapon)
+		end)
+		ClientWeaponsSystemHandler.weaponAddedChecks(character, weapon)
+	end
+end
+
+--@first connection
+--@OnChildAdded Section
+do
+	function self.oncharacteradded(child)
+		local character = Players:GetPlayerFromCharacter(child) and child
+		if not character then return end
+		character.ChildAdded:Connect(function(child)
+			self.onweaponadded(character, child)
+		end)
+	end
+end
+
+--@trigger
+--@connection/triggers section
+workspace.ChildAdded:Connect(self.oncharacteradded)
+
+return self
+
+
+-------------------------
+--@ClientWeaponsSystemHandler (server)
+-------------------------
+
+
+
+--@getservice
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+--@assets
+local clientScriptsFolder = script:WaitForChild("ClientScripts")
+local clientScripts = {
+	weaponAnimationsHandler = clientScriptsFolder:WaitForChild("WeaponAnimationsHandler")
+}
+
+--@index for the functions and variables
+local self = {}
+self.__index = self
+
+--@if theres a viewmodel with he weapon's name section
+--@called by ths script, weaponaddedchecks roundabout line 50
+function self.prepareClientViewmodel(weapon)
+	local function updateClientViewmodels()
+		self.clientViewmodels = self.clientViewmodels or ReplicatedStorage:FindFirstChild("ClientViewmodels")
+		if not self.clientViewmodels then
+			self.clientViewmodels = Instance.new("Folder")
+			self.clientViewmodels.Name = "ClientViewmodels"
+			self.clientViewmodels.Parent = ReplicatedStorage
+		end
+		return self.clientViewmodels
+	end
+	
+	self.clientViewmodels = updateClientViewmodels()
+	
+	local weaponsViewmodel = script.WeaponViewmodels[weapon.Name]:Clone() :: Model
+	weaponsViewmodel.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	weaponsViewmodel.Parent = self.clientViewmodels
+end
+
+--@check if the weapon has a viewmodel section
+--@called by weaponsystem, on onweaponadded
+function self.weaponAddedChecks(character, weapon)
+	local function giveClientScripts(character)
+		local scriptsGave = {}
+		for _, script in pairs(clientScripts) do
+			local scriptClone = script:Clone()
+			scriptClone.Parent = character
+			scriptClone.Enabled = true
+			table.insert(scriptsGave, scriptClone)
+		end
+		return scriptsGave
+	end
+	
+	if script.WeaponViewmodels:FindFirstChild(weapon.Name) then
+		self.prepareClientViewmodel(weapon)
+		self.weaponClientScripts = self.weaponClientScripts or {}
+		self.weaponClientScripts[weapon] = giveClientScripts(character)
+	end
+end
+
+--@cleanup the viewmodel section
+--@called by weaponsystem, on onweaponremoved
+function self.weaponRemovedChecks(character, weapon)
+	local function checkForRemovingClientViewmodelsFolder()
+		if #self.clientViewmodels:GetChildren() > 0 then
+			return
+		end
+		self.clientViewmodels:Destroy()
+		self.clientViewmodels = nil
+	end
+	local function destroyOldViewmodel()
+		local oldViewmodel = self.clientViewmodels:FindFirstChild(weapon.Name)
+		if oldViewmodel then
+			oldViewmodel:Destroy()
+		end
+	end
+	local function cleanupWeaponClientScripts()
+		if self.weaponClientScripts[weapon] then
+			for _, clientscript in pairs(self.weaponClientScripts[weapon]) do
+				clientscript:Destroy()
+			end
+			self.weaponClientScripts[weapon] = nil
+		end
+	end
+	cleanupWeaponClientScripts()
+	destroyOldViewmodel()
+	checkForRemovingClientViewmodelsFolder()
+end
+
+return self
+
+-------------------------
+--@WeaponAnimationsHandler (client)
+-------------------------
+
+--[[
+script order 
+-> 
+decide what the script should do 
+-> 
+gather services to help make the script accomplish the task 
+-> 
+gather modules that help also 
+-> 
+gather variabls and assets 
+-> 
+script the backend, 
+setup signals that fire at every nesscary point, 
+printing at the endpoint until all the backbone of the script is setup 
+-> 
+complete task (front-end) until the client is pleased
+->
+recieve your wages and be content & glorify jesus christ the nazerene
+--]]
+--===============
+--@getservice
+--===============
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+--===============
+--@require
+--===============
+local WeaponRigAnimationsConfig = require(ReplicatedStorage.Shared.GlobalTables.WeaponRigAnimationsConfig)
+local ViewmodelAnimationsConfig = require(ReplicatedStorage.Shared.GlobalTables.ViewmodelAnimationsConfig)
+local Signal = require(ReplicatedStorage.Shared.Signal)
+--===============
+--@assets
+--===============
+local localplayer = Players.LocalPlayer
+local character = script.Parent :: Model & {["Humanoid"]: Humanoid, ["HumanoidRootPart"]: BasePart, ["Right Arm"]: BasePart}
+local weapon = character:FindFirstChildWhichIsA("Tool") :: Tool
+local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+local humanoidRootPart = character:WaitForChild("HumanoidRootPart") :: BasePart
+local animator = humanoid:WaitForChild("Animator",3) or Instance.new("Animator", humanoid) :: Animator
+local rightArm = character:WaitForChild("Right Arm") :: BasePart
+--===============
+--@index
+--===============
+local self = {}
+self.__index = self
+--===============
+--@signals
+--===============
+--@player movement signals
+--@this is the backbone of the script, sets up the signals for everything else to run properly
+do
+	--@public connections
+	self.playerIsRunning = Signal()
+	self.playerStoppedRunning = Signal()
+	self.playerIsIdle = Signal()
+	
+	--@scope variables
+	local playerIsIdle = true
+	local isIdleTask = nil
+	
+	--@scope connections
+	humanoid.Running:Connect(function(speed: number)
+		if speed > 1 then
+			playerIsIdle = false
+			if isIdleTask then
+				task.cancel(isIdleTask)
+			end
+			self.playerIsRunning:Fire()
+		else
+			playerIsIdle = true
+			isIdleTask = task.delay(.3, function()
+				if not playerIsIdle then
+					return
+				end
+				self.playerIsIdle:Fire()
+			end)
+			self.playerStoppedRunning:Fire()
+		end
+	end)
+end
+--@player combat signals
+do
+	--@public connections
+	self.playAttackModeIdle = Signal()
+	self.playEquippedIdle = Signal()
+	self.playerAttacked = Signal()
+	self.playerBlocking = Signal()
+	self.playerStoppedBlocking = Signal()
+	
+	--@scope variables
+	local attacking = false
+	local blocking = Instance.new("BoolValue")
+	local looping = false
+	
+	--@scope functions
+	local function onAttack()
+		if blocking.Value then
+			return
+		end
+		if attacking then
+			return
+		end
+		attacking = true
+		task.delay(.1, function()
+			attacking = false
+		end)
+		if looping then 
+			self.playerAttacked:Fire() 
+			return 
+		end
+		looping = true
+		self.playAttackModeIdle:Fire()
+		local timeSinceLastAttack = 0
+		while weapon do
+			task.wait(.1)
+			if blocking.Value then
+				continue
+			end
+			if attacking then
+				timeSinceLastAttack = 0
+			end
+			timeSinceLastAttack += .1
+			if timeSinceLastAttack > 3 and weapon then
+				self.playEquippedIdle:Fire()
+				break
+			end
+		end
+		looping = false
+	end
+	
+	--@scope connections
+	blocking.Changed:Connect(function(bool)
+		if bool then
+			self.playerBlocking:Fire()
+		elseif not bool then
+			self.playerStoppedBlocking:Fire()
+		end
+	end)
+	weapon.Activated:Connect(onAttack)
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if gp then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			blocking.Value = true
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input, gp)
+		if blocking.Value and input.UserInputType == Enum.UserInputType.MouseButton2 then
+			blocking.Value = false
+		end
+	end)
+end
+--===============
+--@functions
+--===============
+--@these are the animations other players see, or this player sees in 3rd person
+--@setup running animations
+do
+	self.playerIsRunning:Connect(function()
+		print("player is running.")
+	end)
+	self.playerStoppedRunning:Connect(function()
+		print("player stopped running.")
+	end)
+	self.playerIsIdle:Connect(function()
+		print("player is idle.")
+	end)
+end
+--@setup attack animations
+do
+	self.playAttackModeIdle:Connect(function()
+		warn("play attack mode idle")
+	end)
+	self.playEquippedIdle:Connect(function()
+		warn("play equipped idle")
+	end)
+	self.playerAttacked:Connect(function()
+		warn("player attacked")
+	end)
+	self.playerBlocking:Connect(function()
+		warn("player is blocking")
+	end)
+	self.playerStoppedBlocking:Connect(function()
+		warn("player stopped blocking")
+	end)
+end
